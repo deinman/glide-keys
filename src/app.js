@@ -153,7 +153,7 @@ function renderBars(){
   el.innerHTML=bars.map((b,i)=>{
     const parts=(b.split?[0,1]:[0]).map(h=>{
       const idx=k++,c=sl[idx].c,isSel=sel.bar===i&&sel.half===h,isNow=uiSlot&&uiSlot.i===idx,hold=before(idx);
-      return `<button class="slot${isSel?' sel':''}${isNow?' now':''}" data-bar="${i}" data-half="${h}">${c?esc(chordName(c)):`<span class="hold">${hold?'holds '+esc(chordName(hold)):'empty'}</span>`}${c&&c.glide!=null?`<span class="gl">${c.glide} ms</span>`:''}${c&&c.oct?`<span class="oc">${c.oct>0?'+':''}${c.oct}</span>`:''}</button>`;
+      return `<button class="slot${isSel?' sel':''}${isNow?' now':''}" data-bar="${i}" data-half="${h}">${c?esc(chordName(c)):`<span class="hold">${hold?'holds '+esc(chordName(hold)):'empty'}</span>`}${c&&c.glide!=null?`<span class="gl">${esc(c.glide)} ms</span>`:''}${c&&c.oct?`<span class="oc">${c.oct>0?'+':''}${esc(c.oct)}</span>`:''}</button>`;
     }).join('');
     return `<div class="bar"><small>Bar ${i+1}</small><div class="halves">${parts}</div></div>`;
   }).join('');
