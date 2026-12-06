@@ -3,6 +3,9 @@
 /** Roots in circle-of-fifths order: [display name, pitch class]. */
 export const FIFTHS = [['C',0],['G',7],['D',2],['A',9],['E',4],['B',11],['F♯',6],['D♭',1],['A♭',8],['E♭',3],['B♭',10],['F',5]];
 
+/** Display name for each pitch class, spelled as on the root ring (F♯, B♭). */
+export const ROOT_NAME = Object.fromEntries(FIFTHS.map(([name, pc]) => [pc, name]));
+
 /** Chord qualities: semitone intervals above the root. */
 export const QUAL = {maj:[0,4,7], m:[0,3,7], '7':[0,4,7,10], maj7:[0,4,7,11], m7:[0,3,7,10], dim:[0,3,6], sus2:[0,2,7], sus4:[0,5,7], '7sus4':[0,5,7,10]};
 export const QORD = ['maj','m','7','maj7','m7','dim','sus2','sus4','7sus4'];
@@ -28,8 +31,12 @@ export function disabled(q, m){
   return false;
 }
 
-/** Drop modifiers that no longer apply and put the rest in canonical order. Mutates c. */
-export function prune(c){ c.mods = MODS.filter(m => c.mods.includes(m) && !disabled(c.q, m)); return c; }
+/** Drop modifiers that no longer apply, put the rest in canonical order, and drop a slash bass equal to the root. Mutates c. */
+export function prune(c){
+  c.mods = MODS.filter(m => c.mods.includes(m) && !disabled(c.q, m));
+  c.over = c.over==null || c.over===c.root ? null : c.over;
+  return c;
+}
 
 /** Turn modifier m on or off on chord c, respecting EXCL. Mutates c. */
 export function toggleMod(c, m){
@@ -38,9 +45,10 @@ export function toggleMod(c, m){
   return prune(c);
 }
 
-export const chord = (rootName, root, q, mods=[]) => ({root, rootName, q, mods, oct:0, glide:null});
+/** A chord. `over` is the pitch class of a slash bass (C/E has over 4), or null for the root. */
+export const chord = (rootName, root, q, mods=[], over=null) => ({root, rootName, q, mods, over, oct:0, glide:null});
 
-/** Conventional chord symbol, e.g. Dm9, B♭m7♭5, C6/9, Gaug, A7♭9♯9. */
+/** Conventional chord symbol, e.g. Dm9, B♭m7♭5, C6/9, Gaug, A7♭9♯9, Cmaj7/E. */
 export function chordName(c){
   const M = new Set(c.mods), q = c.q, ext = M.has('13')?'13':M.has('11')?'11':M.has('9')?'9':'';
   const alts = ['♭5','♯5','♭9','♯9','♯11'].filter(x => M.has(x)); let s;
@@ -52,22 +60,28 @@ export function chordName(c){
     const num = M.has('6') ? (ext==='9'?'6/9':'6') : '';
     s = pre + num + (q==='sus2'||q==='sus4'?q:'') + (ext && num!=='6/9' ? 'add'+ext : '');
   }
-  return c.rootName + s + alts.join('');
+  return c.rootName + s + alts.join('') + (c.over!=null ? '/' + ROOT_NAME[c.over] : '');
 }
 
 /**
  * Pitch classes for n upper voices. Defining tones (3rd, 7th, chosen modifiers) come first;
  * the plain fifth and (when a bass voice covers it) the root are dropped first.
+ * Slash chords: a bass voice playing the slash note keeps it out of the upper voices (no doubled third
+ * in C/E) and brings the root back up; with no bass voice the slash note is a required upper tone.
  */
 export function targetPCs(n, c, bass){
-  const M = new Set(c.mods), t = [];
+  const M = new Set(c.mods), t = [], over = c.over ?? null;
   const add = (iv, pri) => { const pc=(c.root+iv)%12, e=t.find(x=>x.pc===pc); if(e) e.pri=Math.max(e.pri,pri); else t.push({pc,pri}); };
   for(const iv of QUAL[c.q]){
-    if(iv===0) add(0, bass?0:2);
+    if(iv===0) add(0, bass && over==null ? 0 : 2);
     else if(iv===7) M.has('♭5') ? add(6,3) : M.has('♯5') ? add(8,3) : add(7,0.5);
     else add(iv, 4);
   }
   for(const m of c.mods) if(MIV[m]!=null) add(MIV[m], m==='9'&&(M.has('11')||M.has('13'))?1:3);
+  if(over!=null){
+    if(!bass) add(over - c.root + 12, 5);
+    else{ const e = t.find(x => x.pc===over); if(e) e.pri = 0; }
+  }
   t.sort((a,b) => b.pri-a.pri);
   const out = t.slice(0,n).map(x => x.pc);
   const dbl = [c.root%12, ...t.filter(x=>x.pri===0.5).map(x=>x.pc), ...t.map(x=>x.pc)]; let k=0;
@@ -89,14 +103,19 @@ const PERMS = {}; for(let n=1; n<=MAXV; n++) PERMS[n] = perms([...Array(n).keys(
 /**
  * Voice-lead chord c from the previous upper-voice pitches `prev` (MIDI notes, one per voice).
  * Brute-forces every assignment of chord tones to voices (≤720 for 6 voices) and keeps the one
- * with the least total movement, penalising unisons and crossed voices.
+ * with the least total movement, penalising unisons and crossed voices. With no bass voice, a slash
+ * chord's slash note is also kept as the lowest upper voice.
  */
 export function lead(c, prev, {voices=4, bass=true}={}){
   const n = voices, mid = 60+12*c.oct, lo = mid-5, hi = mid+14;
   if(!prev || prev.length!==n || prev.some(p=>p==null)) prev = Array.from({length:n}, (_,i) => mid-3+Math.round(i*14/Math.max(1,n-1)));
-  const pcs = targetPCs(n, c, bass); let best=null, bc=1e9;
+  const pcs = targetPCs(n, c, bass), low = !bass && c.over!=null ? c.over : null; let best=null, bc=1e9;
   for(const p of PERMS[n]){
     let cost = 0; const notes = p.map((j,i) => nearest(pcs[j], prev[i], lo, hi));
+    if(low!=null && Math.min(...notes)%12!==low){
+      const k = notes.findIndex(m => m%12===low), under = Math.min(...notes.filter((_,i) => i!==k));
+      notes[k] = under - (((under-low)%12+12)%12 || 12);
+    }
     notes.forEach((m,i) => { cost += Math.abs(m-prev[i]); });
     for(let i=0;i<n;i++) for(let j=i+1;j<n;j++){
       if(notes[i]===notes[j]) cost+=3;
@@ -107,8 +126,8 @@ export function lead(c, prev, {voices=4, bass=true}={}){
   return best;
 }
 
-/** Bass note: the root, nearest to the previous bass note, two octaves under the chord's middle. */
-export const bassFor = (c, prev) => { const m=60+12*c.oct; return nearest(c.root, prev ?? m-24, m-26, m-14); };
+/** Bass note: the root (or a slash chord's bass note), nearest to the previous bass note, two octaves under the chord's middle. */
+export const bassFor = (c, prev) => { const m=60+12*c.oct; return nearest(c.over ?? c.root, prev ?? m-24, m-26, m-14); };
 
 /** Saved loops from the first prototype used a flat list of chord types; map them to quality + modifiers. */
 const OLD = [['maj'],['m'],['7'],['maj7'],['m7'],['sus2'],['sus4'],['dim'],['maj','♯5'],['maj','9'],['dim','6'],['m7','♭5'],['maj','6'],['m','6'],['7','9'],['maj7','9'],['m7','9'],['7sus4'],['m','9'],['m7','9','11'],['7','13'],['7','♭9'],['7','♯9'],['maj','6','9'],['maj7','♯11'],['m7'],['7','♯5'],['7','♭5'],['7sus4','9'],['maj7','13'],['7','11'],['maj'],['maj','11'],['m','6','9'],['7','9','♯11'],['7','♭9','♯9','♯5']];
@@ -120,7 +139,6 @@ export function migrate(c){
 }
 
 const clampInt = (v, lo, hi, dflt) => typeof v==='number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : dflt;
-const ROOT_NAME = Object.fromEntries(FIFTHS.map(([name, pc]) => [pc, name]));
 
 /**
  * A saved chord (any format, possibly corrupt) as a well-formed chord, or null.
@@ -134,6 +152,7 @@ export function clean(c){
     root, rootName: ROOT_NAME[root],
     q: Object.hasOwn(QUAL, c.q) ? c.q : 'maj',
     mods: Array.isArray(c.mods) ? c.mods.filter(m => MODS.includes(m)) : [],
+    over: c.over==null ? null : clampInt(c.over, 0, 11, null),
     oct: clampInt(c.oct, -3, 3, 0),
     glide: c.glide==null ? null : clampInt(c.glide, 0, 2000, null),
   });
@@ -143,22 +162,23 @@ export function clean(c){
  * A loop as chord-symbol text for the URL hash, e.g. "Cmaj7_Am7_Dm7(9)_G7sus4+G7(b9)~92".
  * Bars are joined by _, the two halves of a split bar by +, and an empty slot is empty text.
  * ASCII and URL-safe: s is sharp and b is flat (♯, ♭ and # are accepted too). After a chord,
- * each ' or , moves it an octave up or down and @ms sets its own glide. A major chord has no quality text.
+ * a slash and a note name sets a slash bass (C/E, Dm7(9)/G), each ' or , moves it an octave up or down and @ms sets its own glide. A major chord has no quality text.
  * Settings come after ~: the tempo first, then letter-keyed values, written only when they differ from the defaults.
  */
 const ASCII = s => s.replace(/♯/g,'s').replace(/♭/g,'b');
 const QTEXT = {maj:'', m:'m', '7':'7', maj7:'maj7', m7:'m7', dim:'dim', sus2:'sus2', sus4:'sus4', '7sus4':'7sus4'};
 const LETTER_PC = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
-const CHORD_RE = /^([A-G])([sb]?)(maj7|maj|m7|m|7sus4|7|dim|sus2|sus4|)(?:\(([^()]*)\))?('*|,*)(?:@(\d{1,4}))?$/;
+const CHORD_RE = /^([A-G])([sb]?)(maj7|maj|m7|m|7sus4|7|dim|sus2|sus4|)(?:\(([^()]*)\))?(?:\/([A-G])([sb]?))?('*|,*)(?:@(\d{1,4}))?$/;
 /** Settings a link carries, with their letters. Sound (filter, release, volume, wave, reverb) stays with the listener. */
 const SHARED = [['glide','g'],['voices','v'],['loopOct','o'],['bass','b'],['land','l']];
 /** Longest loop, in bars. */
 export const MAX_BARS = 16;
 
-/** Chord c as link text, e.g. Dm7(9), Fsm7(b5)', Bb7@200. */
+/** Chord c as link text, e.g. Dm7(9), Fsm7(b5)', Bb7@200, Cmaj7/E. */
 export function formatChord(c){
   return ASCII(c.rootName) + QTEXT[c.q]
     + (c.mods.length ? '(' + c.mods.map(ASCII).join(',') + ')' : '')
+    + (c.over!=null ? '/' + ASCII(ROOT_NAME[c.over]) : '')
     + (c.oct>0 ? "'".repeat(c.oct) : ','.repeat(-c.oct))
     + (c.glide!=null ? '@' + c.glide : '');
 }
@@ -169,9 +189,10 @@ export function parseChord(s){
   if(!m) return null;
   const mods = m[4] ? m[4].split(',').map(x => x.replace(/^s/,'♯').replace(/^b/,'♭')) : [];
   if(mods.some(x => !MODS.includes(x))) return null;
-  const oct = m[5][0]==="'" ? m[5].length : m[5] ? -m[5].length : 0;
-  return clean({root: (LETTER_PC[m[1]] + (m[2]==='s') - (m[2]==='b') + 12) % 12,
-    q: m[3]==='' ? 'maj' : m[3], mods, oct, glide: m[6]==null ? null : +m[6]});
+  const pc = (letter, acc) => (LETTER_PC[letter] + (acc==='s') - (acc==='b') + 12) % 12;
+  const oct = m[7][0]==="'" ? m[7].length : m[7] ? -m[7].length : 0;
+  return clean({root: pc(m[1], m[2]), q: m[3]==='' ? 'maj' : m[3], mods,
+    over: m[5] ? pc(m[5], m[6]) : null, oct, glide: m[8]==null ? null : +m[8]});
 }
 
 /** Bars plus settings (only the SHARED ones that differ from dflt) as link text. */

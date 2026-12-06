@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chord, chordName, toggleMod, disabled, targetPCs, lead, bassFor, nearest, migrate, clean, FIFTHS, QORD, MODS, MAX_BARS, formatChord, parseChord, formatLoop, parseLoop} from '../src/chords.js';
+import {chord, chordName, toggleMod, disabled, prune, targetPCs, lead, bassFor, nearest, migrate, clean, FIFTHS, QORD, MODS, MAX_BARS, formatChord, parseChord, formatLoop, parseLoop} from '../src/chords.js';
 
 const named = (r, q, mods) => chordName(chord(r[0], r[1], q, mods));
 
@@ -50,11 +50,42 @@ test('corrupt saved chords are cleaned', () => {
   for(const bad of [null, 42, 'x', []]) assert.equal(clean(bad), null);
   assert.equal(clean({}).q, 'maj');
   const c = clean({root:99, rootName:'<img src=x onerror=alert(1)>', q:'bogus', mods:'9', oct:'<b>', glide:'<script>'});
-  assert.deepEqual(c, {root:11, rootName:'B', q:'maj', mods:[], oct:0, glide:null});
+  assert.deepEqual(c, {root:11, rootName:'B', q:'maj', mods:[], over:null, oct:0, glide:null});
   assert.deepEqual(clean({root:7, rootName:'G', q:'7', mods:['6','♭9','nope','♭9'], oct:9, glide:3000}),
-    {root:7, rootName:'G', q:'7', mods:['♭9'], oct:3, glide:2000});
+    {root:7, rootName:'G', q:'7', mods:['♭9'], over:null, oct:3, glide:2000});
   // a cleaned chord never crashes the voicing code
   assert.equal(lead(clean({q:'bogus'}), null, {voices:4}).length, 4);
+});
+
+test('slash chords: data', () => {
+  assert.equal(clean({root:0, q:'maj'}).over, null, 'chords saved before slash chords have no slash bass');
+  assert.equal(clean({root:0, q:'maj', over:4}).over, 4);
+  assert.equal(clean({root:0, q:'maj', over:0}).over, null, 'a slash bass on the root is dropped');
+  assert.equal(clean({root:0, q:'maj', over:'<b>'}).over, null);
+  assert.equal(clean({root:0, q:'maj', over:40}).over, 11);
+  const c = chord('C',0,'maj',[],4); c.root = 4; c.rootName = 'E';
+  assert.equal(prune(c).over, null, 'moving the root onto the slash bass drops it');
+});
+
+test('slash chords: names', () => {
+  assert.equal(chordName(chord('C',0,'maj',[],4)), 'C/E');
+  assert.equal(chordName(chord('D',2,'m7',['9'],0)), 'Dm9/C');
+  assert.equal(chordName(chord('D',2,'maj',[],6)), 'D/F♯');
+  assert.equal(chordName(chord('A♭',8,'maj7',[],10)), 'A♭maj7/B♭');
+});
+
+test('slash chords: voicing', () => {
+  // C/E with a bass voice: E is in the bass, so the upper voices keep C and G and don't double E unless they must
+  assert.equal(bassFor(chord('C',0,'maj',[],4), null) % 12, 4);
+  const pcs = targetPCs(3, chord('C',0,'maj7',[],4), true);
+  assert.deepEqual(new Set(pcs), new Set([0,7,11]), 'Cmaj7/E in 3 voices: root, fifth, seventh');
+  // a bass note outside the chord changes nothing above
+  assert.deepEqual(targetPCs(4, chord('C',0,'maj',[],2), true).sort(), targetPCs(4, {...chord('C',0,'maj'), root:0}, false).sort());
+  // no bass voice: the slash note is the lowest upper voice
+  for(const prev of [null, [55,60,64,67], [64,67,72,76]]){
+    const notes = lead(chord('C',0,'maj',[],4), prev, {voices:4, bass:false});
+    assert.equal(Math.min(...notes) % 12, 4, 'from ' + prev);
+  }
 });
 
 test('old saved chords migrate', () => {
@@ -78,6 +109,18 @@ test('share: chord text', () => {
 test('share: every chord survives a round trip', () => {
   for(const [name, root] of FIFTHS) for(const q of QORD) for(const m of [null, ...MODS]){
     const c = clean({...chord(name, root, q, m ? [m] : []), oct: (root%7)-3, glide: root%3 ? null : root*100});
+    assert.deepEqual(parseChord(formatChord(c)), c, formatChord(c));
+  }
+});
+
+test('share: slash chords', () => {
+  assert.equal(formatChord(chord('C',0,'maj7',[],4)), 'Cmaj7/E');
+  assert.equal(formatChord({...chord('D',2,'m7',['9'],1), oct:1, glide:200}), "Dm7(9)/Db'@200");
+  assert.equal(parseChord('D/Fs').over, 6);
+  assert.equal(parseChord('Cm7(b5)/Bb,,@90').over, 10);
+  assert.equal(parseChord('C/C').over, null);
+  for(const [name, root] of FIFTHS) for(const [, over] of FIFTHS){
+    const c = clean({...chord(name, root, 'm7', ['9'], over), oct:-1});
     assert.deepEqual(parseChord(formatChord(c)), c, formatChord(c));
   }
 });
@@ -114,6 +157,6 @@ test('share: any length from 1 to MAX_BARS', () => {
 });
 
 test('share: rejects bad links', () => {
-  for(const s of ['', '~92', '___', 'H7', 'Cm7(add9)', 'C(9', 'C+D+E', 'c', 'C@x', "C',", Array(MAX_BARS+1).fill('C').join('_'), 'C'.repeat(2001), null])
+  for(const s of ['', '~92', '___', 'H7', 'Cm7(add9)', 'C(9', 'C+D+E', 'c', 'C@x', "C',", 'C/', 'C/H', 'C/E(9)', 'C/Em', "C'/E", Array(MAX_BARS+1).fill('C').join('_'), 'C'.repeat(2001), null])
     assert.equal(parseLoop(s, DFLT), null, String(s).slice(0, 30));
 });
