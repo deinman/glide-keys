@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chord, chordName, toggleMod, disabled, targetPCs, lead, bassFor, nearest, migrate, clean, FIFTHS, QORD, MODS, formatChord, parseChord, formatLoop, parseLoop} from '../src/chords.js';
+import {chord, chordName, toggleMod, disabled, targetPCs, lead, bassFor, nearest, migrate, clean, FIFTHS, QORD, MODS, MAX_BARS, formatChord, parseChord, formatLoop, parseLoop} from '../src/chords.js';
 
 const named = (r, q, mods) => chordName(chord(r[0], r[1], q, mods));
 
@@ -105,7 +105,15 @@ test('share: lenient where it is safe', () => {
   assert.equal(parseLoop('C~100~z5~v5', DFLT).settings.voices, 5, 'unknown keys are skipped');
 });
 
+test('share: any length from 1 to MAX_BARS', () => {
+  assert.equal(MAX_BARS, 16);
+  for(const n of [1, 3, 5, 12, MAX_BARS]){
+    const bars = Array.from({length:n}, (_, i) => ({split:i%3===2, a:chord('F',5,'m7'), b:i%3===2 ? chord('B♭',10,'7') : null}));
+    assert.deepEqual(parseLoop(formatLoop(bars, DFLT, DFLT), DFLT).bars, bars, n + ' bars');
+  }
+});
+
 test('share: rejects bad links', () => {
-  for(const s of ['', '~92', '___', 'H7', 'Cm7(add9)', 'C(9', 'C+D+E', 'c', 'C@x', "C',", Array(9).fill('C').join('_'), 'C'.repeat(2001), null])
+  for(const s of ['', '~92', '___', 'H7', 'Cm7(add9)', 'C(9', 'C+D+E', 'c', 'C@x', "C',", Array(MAX_BARS+1).fill('C').join('_'), 'C'.repeat(2001), null])
     assert.equal(parseLoop(s, DFLT), null, String(s).slice(0, 30));
 });

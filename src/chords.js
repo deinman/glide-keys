@@ -152,7 +152,8 @@ const LETTER_PC = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
 const CHORD_RE = /^([A-G])([sb]?)(maj7|maj|m7|m|7sus4|7|dim|sus2|sus4|)(?:\(([^()]*)\))?('*|,*)(?:@(\d{1,4}))?$/;
 /** Settings a link carries, with their letters. Sound (filter, release, volume, wave, reverb) stays with the listener. */
 const SHARED = [['glide','g'],['voices','v'],['loopOct','o'],['bass','b'],['land','l']];
-const MAX_BARS = 8;
+/** Longest loop, in bars. */
+export const MAX_BARS = 16;
 
 /** Chord c as link text, e.g. Dm7(9), Fsm7(b5)', Bb7@200. */
 export function formatChord(c){
