@@ -323,7 +323,8 @@ addEventListener('keydown',e=>{
   if(S.mode==='loop')loopOn?stopLoop():startLoop();else{release(0);playing=false;status()}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b)b.blur()},true);
-$('bars').addEventListener('click',e=>{const s=e.target.closest('.slot');if(!s)return;sel={bar:+s.dataset.bar,half:+s.dataset.half};slashArm=false;renderBars();updateWheel();const c=getSel();if(c&&!loopOn)audition(c)});
+function pick(bar,half){sel={bar,half};slashArm=false;renderBars();updateWheel();const c=getSel();if(c&&!loopOn)audition(c)}
+$('bars').addEventListener('click',e=>{const s=e.target.closest('.slot');if(s)pick(+s.dataset.bar,+s.dataset.half)});
 $('playBtn').addEventListener('click',()=>loopOn?stopLoop():startLoop());
 $('halfBtn').addEventListener('click',()=>{const b=bars[sel.bar];snap();b.split=!b.split;if(!b.split){b.b=null;sel.half=0}changed()});
 $('prevBtn').addEventListener('click',()=>move(-1));$('nextBtn').addEventListener('click',()=>move(1));
@@ -383,7 +384,13 @@ const ro=new ResizeObserver(size);ro.observe(cv);
 /* Bars never get narrower than MIN_BAR px; past that the loop screen scrolls sideways.
    While playing it pages along with the playhead, except for a few seconds after the user scrolls or picks a slot. */
 const scr=$('scroll'),track=$('track'),SCR_BG='#0d1518';
-let trackW=0,userUntil=0,followUntil=0,lastSel='';
+let trackW=0,userUntil=0,followUntil=0,lastSel='',geo=null;
+/* Tapping a column on the screen selects that slot. Browsers don't fire click after a swipe, so scrolling never selects. */
+scr.addEventListener('click',e=>{
+  if(!geo)return;const x=e.clientX-scr.getBoundingClientRect().left;if(x<geo.gx)return;
+  const b=(x-geo.gx+geo.sx)/geo.pw*geo.T,s=slots().find(s=>b>=s.start&&b<s.start+s.len);
+  if(s)pick(s.bar,s.half);
+});
 const smooth=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
 for(const e of ['pointerdown','touchstart','wheel'])scr.addEventListener(e,()=>{userUntil=performance.now()+3000},{passive:true});
 function pitchGrid(top,bot,y,gx){
@@ -398,7 +405,7 @@ function drawLoop(now){
   const sl=slots(),T=bars.length*4,P=getPlan(),gx=Math.min(48,W*0.1),top0=34;
   const view=W-gx-10,pw=Math.max(view,bars.length*(W<520?72:56)),tw=Math.round(gx+pw+10);
   if(tw!==trackW){track.style.width=tw+'px';trackW=tw}
-  const sx=Math.max(0,Math.min(scr.scrollLeft,pw-view)),pnow=performance.now();
+  const sx=Math.max(0,Math.min(scr.scrollLeft,pw-view)),pnow=performance.now();geo={gx,pw,sx,T};
   const xb=b=>gx+b/T*pw-sx,scrollTo=b=>scr.scrollTo({left:Math.max(0,b/T*pw-view*0.1),behavior:smooth()});
   const idxs=sl.map((s,i)=>s.c?i:-1).filter(i=>i>=0);
   let lo=1e9,hi=-1e9;idxs.forEach(i=>{for(const m of [...P[i].notes,S.bass?P[i].bn:P[i].notes[0]]){lo=Math.min(lo,m);hi=Math.max(hi,m)}});
