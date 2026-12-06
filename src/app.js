@@ -380,6 +380,12 @@ const cv=$('cv'),g2=cv.getContext('2d'),hist=[],SPAN=6;
 let W=0,H=0;
 const size=()=>{const d=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;g2.setTransform(d,0,0,d,0,0)};
 const ro=new ResizeObserver(size);ro.observe(cv);
+/* Bars never get narrower than MIN_BAR px; past that the loop screen scrolls sideways.
+   While playing it pages along with the playhead, except for a few seconds after the user scrolls or picks a slot. */
+const scr=$('scroll'),track=$('track'),SCR_BG='#0d1518';
+let trackW=0,userUntil=0,followUntil=0,lastSel='';
+const smooth=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+for(const e of ['pointerdown','touchstart','wheel'])scr.addEventListener(e,()=>{userUntil=performance.now()+3000},{passive:true});
 function pitchGrid(top,bot,y,gx){
   g2.font='11px Sora,sans-serif';g2.textBaseline='middle';g2.textAlign='left';
   for(let m=Math.ceil(bot);m<=top;m++){
@@ -390,41 +396,57 @@ function pitchGrid(top,bot,y,gx){
 }
 function drawLoop(now){
   const sl=slots(),T=bars.length*4,P=getPlan(),gx=Math.min(48,W*0.1),top0=34;
+  const view=W-gx-10,pw=Math.max(view,bars.length*(W<520?72:56)),tw=Math.round(gx+pw+10);
+  if(tw!==trackW){track.style.width=tw+'px';trackW=tw}
+  const sx=Math.max(0,Math.min(scr.scrollLeft,pw-view)),pnow=performance.now();
+  const xb=b=>gx+b/T*pw-sx,scrollTo=b=>scr.scrollTo({left:Math.max(0,b/T*pw-view*0.1),behavior:smooth()});
   const idxs=sl.map((s,i)=>s.c?i:-1).filter(i=>i>=0);
   let lo=1e9,hi=-1e9;idxs.forEach(i=>{for(const m of [...P[i].notes,S.bass?P[i].bn:P[i].notes[0]]){lo=Math.min(lo,m);hi=Math.max(hi,m)}});
   if(!idxs.length){lo=40;hi=76}
-  const top=hi+3,bot=lo-3,y=m=>top0+8+(top-m)/(top-bot)*(H-top0-20),xb=b=>gx+b/T*(W-gx-10);
+  const top=hi+3,bot=lo-3,y=m=>top0+8+(top-m)/(top-bot)*(H-top0-20);
   pitchGrid(top,bot,y,gx);
+  /* Bring a newly selected slot into view. */
+  const selKey=sel.bar+'.'+sel.half,si=sl.findIndex(s=>s.bar===sel.bar&&s.half===sel.half);
+  if(selKey!==lastSel){lastSel=selKey;if(si>=0&&pw>view){const s=sl[si];if(xb(s.start)<gx||xb(s.start+s.len)>gx+view){scrollTo(s.start);userUntil=pnow+3000}}}
+  g2.save();g2.beginPath();g2.rect(gx,0,W-gx,H);g2.clip();
   g2.textAlign='center';g2.textBaseline='middle';
   sl.forEach((s,i)=>{
     const x0=xb(s.start),x1=xb(s.start+s.len);
-    if(s.bar===sel.bar&&s.half===sel.half){g2.fillStyle='#ffffff0d';g2.fillRect(x0,0,x1-x0,H)}
+    if(x1<gx||x0>W)return;
+    if(i===si){g2.fillStyle='#ffffff0d';g2.fillRect(x0,0,x1-x0,H)}
     g2.fillStyle=s.half?'#ffffff14':'#ffffff30';g2.fillRect(x0,s.half?top0:0,1,H);
     const name=s.c?chordName(s.c):'';
     g2.font=(W<520?'600 12px':'700 15px')+' Sora,sans-serif';g2.fillStyle=uiSlot&&uiSlot.i===i?'#ffffff':'#bcd3d6';
     if(name)g2.fillText(name,(x0+x1)/2,top0/2,x1-x0-6);
   });
   g2.fillStyle='#ffffff14';g2.fillRect(gx,top0,W-gx,1);
-  if(!idxs.length){g2.fillStyle='#8fb6bc';g2.font='14px Sora,sans-serif';g2.fillText('Pick a bar, then dial a chord on the wheel',(gx+W)/2,H/2);return}
+  if(!idxs.length){g2.restore();g2.fillStyle='#8fb6bc';g2.font='14px Sora,sans-serif';g2.fillText('Pick a bar, then dial a chord on the wheel',(gx+W)/2,H/2);return}
   const ev=[];
   for(const c of [-1,0,1])idxs.forEach(i=>{const s=sl[i],g=glideBeats(sl,i),a=s.start+c*T;ev.push({s:S.land?a-g:a,e:S.land?a:a+g,i})});
   ev.sort((p,q)=>p.s-q.s);
   const path=(get,col,w)=>{
     g2.strokeStyle=col;g2.lineWidth=w;g2.lineJoin='round';g2.beginPath();
-    for(let px=0;px<=W-gx-10;px+=2){
-      const b=px/(W-gx-10)*T;let k=-1;for(let j=0;j<ev.length;j++){if(ev[j].s<=b)k=j;else break}
+    for(let px=gx;px<=W;px+=2){
+      const b=(px-gx+sx)/pw*T;let k=-1;for(let j=0;j<ev.length;j++){if(ev[j].s<=b)k=j;else break}
       const e=ev[Math.max(0,k)],from=get(P[ev[Math.max(0,k-1)].i]),to=get(P[e.i]);
       const v=k<0?from:b>=e.e||e.e<=e.s?to:from+(to-from)*(b-e.s)/(e.e-e.s);
-      px?g2.lineTo(gx+px,y(v)):g2.moveTo(gx+px,y(v));
+      px>gx?g2.lineTo(px,y(v)):g2.moveTo(px,y(v));
     }
     g2.stroke();
   };
   for(let v=0;v<S.voices;v++)path(p=>p.notes[v],'#bfe9ee',2.5);
   if(S.bass)path(p=>p.bn,'#ff5a3c',3);
   if(uiSlot&&loopOn){
-    const b=uiSlot.start+Math.min(1,Math.max(0,(now-uiSlot.t0)/(uiSlot.t1-uiSlot.t0)))*uiSlot.len;
-    g2.fillStyle='#ffffff';g2.fillRect(xb(b)-1,top0,2,H-top0);
+    const b=uiSlot.start+Math.min(1,Math.max(0,(now-uiSlot.t0)/(uiSlot.t1-uiSlot.t0)))*uiSlot.len,x=xb(b);
+    g2.fillStyle='#ffffff';g2.fillRect(x-1,top0,2,H-top0);
+    /* Page along: once the playhead nears the right edge (or wraps off the left), put it back near the left. */
+    if(pw>view&&pnow>userUntil&&pnow>followUntil&&(x<gx||x>gx+view*0.85)){scrollTo(b);followUntil=pnow+800}
   }
+  /* Fade the edges that have more loop beyond them. */
+  const fade=(x0,x1)=>{const gr=g2.createLinearGradient(x0,0,x1,0);gr.addColorStop(0,SCR_BG);gr.addColorStop(1,SCR_BG+'00');g2.fillStyle=gr;g2.fillRect(Math.min(x0,x1),0,Math.abs(x1-x0),H)};
+  if(sx>1)fade(gx,gx+28);
+  if(sx<pw-view-1)fade(W,W-28);
+  g2.restore();
 }
 function drawLive(now){
   const on=playing||gate.gain.value>0.01;
