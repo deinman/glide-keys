@@ -50,3 +50,23 @@ test/             node:test tests for chords.js
 - Firefox lacks `cancelAndHoldAtTime`. There the scheduler polls every 8 ms and starts each glide immediately, which adds a few milliseconds of jitter.
 
 **Storage.** Settings and the loop are saved in `localStorage` (`glidekeys`, `glidekeys-bars`).
+
+## Deploy to the Pi
+
+The site runs in Docker as one small nginx container (static files only, no data volume). `npm run deploy` builds an arm64 image on the Mac, sends it to the Pi over SSH (`docker save | docker load`, no registry), copies `docker-compose.yml` to `~/docker/glide-keys`, and restarts with `docker compose up -d --wait`.
+
+One-time setup on the Pi: Docker with the Compose plugin, SSH key login as a user in the `docker` group, and the host reachable as `pi5` (Tailscale MagicDNS). Optionally create `~/docker/glide-keys/.env`, which the deploy never touches:
+
+```sh
+GLIDEKEYS_BIND=100.x.y.z   # Tailscale or LAN IP to reach it from other devices (default 127.0.0.1)
+GLIDEKEYS_PORT=8000
+COMPOSE_PROFILES=tunnel    # optional public hostname through Cloudflare Tunnel;
+TUNNEL_TOKEN=...           #   point the tunnel at http://app:8080
+```
+
+| Task | Command |
+| --- | --- |
+| Deploy | `npm run deploy` (or `npm run deploy -- otherhost`) |
+| Run the container locally | `docker compose up --build`, then http://localhost:8000 |
+| Logs | `ssh pi5 'cd docker/glide-keys && docker compose logs -f app'` |
+| Status | `ssh pi5 'cd docker/glide-keys && docker compose ps'` |

@@ -5,6 +5,7 @@ Glide Keys: a browser chord looper. Chords are entered on a wheel, and every voi
 ## Commands
 - `npm start`: serve at http://localhost:8000 (python3 http.server). Modules don't load from file://.
 - `npm test`: `node --test` (Node 20+). Run it after any change to `src/chords.js`.
+- `npm run deploy [-- host]`: build an arm64 image and ship it to the Pi (`pi5`) over SSH. New served files must be added to the `Dockerfile` COPY lines and the `.dockerignore` allow-list.
 
 ## Layout
 - `src/chords.js`: chord model, naming, voicing, voice leading. **Pure functions only**: no DOM, no Web Audio, no globals. Pass settings in as arguments (e.g. `lead(c, prev, {voices, bass})`).
