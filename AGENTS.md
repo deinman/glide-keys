@@ -16,6 +16,7 @@ Glide Keys: a browser chord looper. Chords are entered on a wheel, and every voi
 - No build step and no runtime dependencies. Ask before adding either.
 - Input is the chord wheel plus the Space key (play/stop). Keyboard chord entry was removed on purpose; don't add it back.
 - Any new harmony logic goes in `chords.js` with a test in `test/chords.test.js`.
+- Docs live in `docs/`. If you change `targetPCs`/`lead()` behaviour, update `docs/voice-leading.md`; if you change the data flow, the module split, or how audio or scheduling works, update `docs/architecture.md`.
 
 ## Invariants (easy to break)
 - **Pitch tracking:** never read `AudioParam.value` for a voice's current pitch. Use `curPitch(v, t)`, which is computed from the ramp record that `glideTo` keeps.
