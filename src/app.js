@@ -4,7 +4,7 @@ import {FIFTHS,QORD,MODS,MAXV,disabled,prune,toggleMod as toggle,chord,chordName
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const DEF={glide:350,voices:4,cut:2600,rel:600,vol:70,wave:'sawtooth',bass:true,rev:true,bpm:92,land:1,loopOct:0,metro:false,mode:'loop'};
+const DEF={glide:350,voices:4,cut:2600,rel:600,vol:70,wave:'sawtooth',bass:true,rev:true,bpm:92,land:1,loopOct:0,metro:false,repeat:true,mode:'loop'};
 const ch=chord;
 const STARTER=[{split:false,a:ch('C',0,'maj7'),b:null},{split:false,a:ch('A',9,'m7'),b:null},{split:false,a:ch('D',2,'m7',['9']),b:null},{split:true,a:ch('G',7,'7sus4'),b:ch('G',7,'7',['♭9'])}];
 /* Saved data is checked field by field: a bad value falls back to its default instead of breaking the app. */
@@ -15,7 +15,7 @@ function loadSettings(raw){
   if(!raw||typeof raw!=='object')return out;
   for(const [k,[lo,hi]] of Object.entries(RANGE)){const v=raw[k];if(typeof v==='number'&&Number.isFinite(v))out[k]=Math.max(lo,Math.min(hi,Math.round(v)))}
   for(const [k,vals] of Object.entries(ENUM))if(vals.includes(raw[k]))out[k]=raw[k];
-  for(const k of ['bass','rev','metro'])if(typeof raw[k]==='boolean')out[k]=raw[k];
+  for(const k of ['bass','rev','metro','repeat'])if(typeof raw[k]==='boolean')out[k]=raw[k];
   if(raw.landV2===true)out.landV2=true;
   return out;
 }
@@ -137,7 +137,8 @@ const selIdx=()=>Math.max(0,slots().findIndex(s=>s.bar===sel.bar&&s.half===sel.h
 const getSel=()=>{const b=bars[sel.bar];return sel.half?b.b:b.a};
 const setSel=c=>{const b=bars[sel.bar];if(sel.half)b.b=c;else b.a=c};
 /* The chord sounding just before slot i (wrapping): what an empty slot holds, and the default for a new chord. */
-function before(i){const sl=slots();for(let k=1;k<=sl.length;k++){const c=sl[(i-k+sl.length*2)%sl.length].c;if(c)return c}return null}
+/* The chord an empty slot holds: the last one before it, wrapping round only when the loop repeats. */
+function before(i){const sl=slots();for(let k=1;k<=(S.repeat?sl.length:i);k++){const c=sl[(i-k+sl.length*2)%sl.length].c;if(c)return c}return null}
 function snap(){undo.push(JSON.stringify(bars));if(undo.length>100)undo.shift()}
 function changed(){save();plan=null;renderBars();updateWheel()}
 const withOct=c=>S.mode==='loop'?{...c,oct:Math.max(-4,Math.min(4,c.oct+S.loopOct))}:c;
@@ -292,7 +293,10 @@ function tick(){
   const now=ctx.currentTime;
   if(loopOn){
     for(let guard=0;guard<16;guard++){
-      const sl=slots();idx%=sl.length;const s=sl[idx],len=s.len*beatSec(),t0=nextT,i=idx;
+      const sl=slots();
+      /* Once through: stop scheduling after the last slot and stop when it ends. Checked every tick, so switching Repeat back on before then keeps going. */
+      if(!S.repeat&&idx>=sl.length){if(now>=nextT)stopLoop();break}
+      idx%=sl.length;const s=sl[idx],len=s.len*beatSec(),t0=nextT,i=idx;
       if(s.c){
         const p=getPlan()[idx],g=glideBeats(sl,idx)*beatSec();
         const start=S.land?Math.max(nextT-g,lastStart+0.01):nextT;
@@ -311,8 +315,8 @@ let flashTimer=0;
 function flash(msg){$('state').textContent=msg;clearTimeout(flashTimer);flashTimer=setTimeout(()=>{flashTimer=0;status()},4000)}
 function status(){
   const p=$('state');p.classList.toggle('on',playing);
-  if(!flashTimer||loopOn||playing)p.textContent=loopOn?'Looping':playing?'Sounding':'Stopped';
-  $('playBtn').firstChild.textContent=loopOn?'■ Stop loop ':'▶ Play loop ';
+  if(!flashTimer||loopOn||playing)p.textContent=loopOn?(S.repeat?'Looping':'Playing'):playing?'Sounding':'Stopped';
+  $('playBtn').firstChild.textContent=loopOn?(S.repeat?'■ Stop loop ':'■ Stop '):S.repeat?'▶ Play loop ':'▶ Play once ';
 }
 
 /* ---- controls ---- */
@@ -354,6 +358,7 @@ const chOct=d=>{
 $('cOctDn').addEventListener('click',()=>chOct(-1));$('cOctUp').addEventListener('click',()=>chOct(1));
 $('land').addEventListener('change',e=>{S.land=+e.target.value;save()});
 $('metro').addEventListener('change',e=>{S.metro=e.target.checked;save()});
+$('repeat').addEventListener('change',e=>{S.repeat=e.target.checked;save();renderBars();updateWheel();status()});
 let glideSnapped=false;
 $('sGlide').addEventListener('input',e=>{const c=getSel();if(!c)return;if(!glideSnapped){snap();glideSnapped=true}c.glide=+e.target.value;save();$('sGlideV').textContent=c.glide+' ms';$('sMain').disabled=false;
   const btn=document.querySelector('.slot.sel');if(btn){let gl=btn.querySelector('.gl');if(!gl){gl=document.createElement('span');gl.className='gl';btn.appendChild(gl)}gl.textContent=c.glide+' ms'}});
@@ -372,7 +377,7 @@ for(const k of Object.keys(fmt)){const el=$(k);el.value=S[k];$(k+'V').textConten
   el.addEventListener('input',()=>{S[k]=+el.value;$(k+'V').textContent=fmt[k](S[k]);save();applyParams();if(k==='voices')plan=null;if(k==='glide')updateWheel()})}
 $('wave').value=S.wave;$('wave').addEventListener('change',e=>{S.wave=e.target.value;save();applyParams()});
 for(const k of ['bass','rev']){$(k).checked=S[k];$(k).addEventListener('change',e=>{S[k]=e.target.checked;save();applyParams();plan=null})}
-$('bpm').value=S.bpm;$('land').value=S.land;$('metro').checked=S.metro;setLoopOct(S.loopOct);
+$('bpm').value=S.bpm;$('land').value=S.land;$('metro').checked=S.metro;$('repeat').checked=S.repeat;setLoopOct(S.loopOct);
 renderBars();setMode(S.mode);
 if(shareMsg)flash(shareMsg);
 
@@ -429,17 +434,20 @@ function drawLoop(now){
   g2.fillStyle='#ffffff14';g2.fillRect(gx,top0,W-gx,1);
   if(!idxs.length){g2.restore();g2.fillStyle='#8fb6bc';g2.font='14px Sora,sans-serif';g2.fillText('Pick a bar, then dial a chord on the wheel',(gx+W)/2,H/2);return}
   const ev=[];
-  for(const c of [-1,0,1])idxs.forEach(i=>{const s=sl[i],g=glideBeats(sl,i),a=s.start+c*T;ev.push({s:S.land?a-g:a,e:S.land?a:a+g,i})});
+  /* Repeating, the loop's ends join up; once through, nothing sounds before the first chord or glides on after the last. */
+  for(const c of S.repeat?[-1,0,1]:[0])idxs.forEach(i=>{const s=sl[i],g=glideBeats(sl,i),a=s.start+c*T;ev.push({s:S.land?a-g:a,e:S.land?a:a+g,i})});
   ev.sort((p,q)=>p.s-q.s);
   /* Pitch of one voice at beat b: [where the line is, the note it is on or gliding to]. */
   const at=(get,b)=>{
     let k=-1;for(let j=0;j<ev.length;j++){if(ev[j].s<=b)k=j;else break}
+    if(k<0&&!S.repeat)return null;
     const e=ev[Math.max(0,k)],from=get(P[ev[Math.max(0,k-1)].i]),to=get(P[e.i]);
     return [k<0?from:b>=e.e||e.e<=e.s?to:from+(to-from)*(b-e.s)/(e.e-e.s),k<0?from:to];
   };
   const path=(get,col,w)=>{
     g2.strokeStyle=col;g2.lineWidth=w;g2.lineJoin='round';g2.beginPath();
-    for(let px=gx;px<=W;px+=2){const v=at(get,(px-gx+sx)/pw*T)[0];px>gx?g2.lineTo(px,y(v)):g2.moveTo(px,y(v))}
+    let pen=false;
+    for(let px=gx;px<=W;px+=2){const r=at(get,(px-gx+sx)/pw*T);if(!r){pen=false;continue}pen?g2.lineTo(px,y(r[0])):g2.moveTo(px,y(r[0]));pen=true}
     g2.stroke();
   };
   for(let v=0;v<S.voices;v++)path(p=>p.notes[v],'#bfe9ee',2.5);
@@ -447,7 +455,8 @@ function drawLoop(now){
   if(uiSlot&&loopOn){
     const b=uiSlot.start+Math.min(1,Math.max(0,(now-uiSlot.t0)/(uiSlot.t1-uiSlot.t0)))*uiSlot.len,x=xb(b);
     g2.fillStyle='#ffffff';g2.fillRect(x-1,top0,2,H-top0);
-    noteTags(x,top0,[...Array.from({length:S.voices},(_,v)=>[...at(p=>p.notes[v],b),'#bfe9ee']),...(S.bass?[[...at(p=>p.bn,b),'#ff5a3c']]:[])].map(([v,n,col])=>({y:y(v),name:noteName(n),col})));
+    const tag=(get,col)=>{const r=at(get,b);return r&&{y:y(r[0]),name:noteName(r[1]),col}};
+    noteTags(x,top0,[...Array.from({length:S.voices},(_,v)=>tag(p=>p.notes[v],'#bfe9ee')),S.bass&&tag(p=>p.bn,'#ff5a3c')].filter(Boolean));
     /* Page along: once the playhead nears the right edge (or wraps off the left), put it back near the left. */
     if(pw>view&&pnow>userUntil&&pnow>followUntil&&(x<gx||x>gx+view*0.85)){scrollTo(b);followUntil=pnow+800}
   }
@@ -459,6 +468,7 @@ function drawLoop(now){
 }
 /* Note names beside the playhead, one per voice at its line's height, nudged apart so they never overlap. */
 function noteTags(x,top0,tags){
+  if(!tags.length)return;
   const h=15,gap=1,seen=new Set();
   /* Doubled notes share one tag; otherwise the nudge would push the copy onto a neighbouring line. */
   tags=tags.filter(t=>{const k=t.name+t.col;return !seen.has(k)&&seen.add(k)});
