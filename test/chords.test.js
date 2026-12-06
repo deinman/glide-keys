@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chord, chordName, toggleMod, disabled, targetPCs, lead, bassFor, nearest, migrate, clean} from '../src/chords.js';
+import {chord, chordName, toggleMod, disabled, targetPCs, lead, bassFor, nearest, migrate, clean, FIFTHS, QORD, MODS, formatChord, parseChord, formatLoop, parseLoop} from '../src/chords.js';
 
 const named = (r, q, mods) => chordName(chord(r[0], r[1], q, mods));
 
@@ -59,4 +59,53 @@ test('corrupt saved chords are cleaned', () => {
 
 test('old saved chords migrate', () => {
   assert.equal(chordName(migrate({root:2, rootName:'D', type:19, oct:0, glide:null})), 'Dm11');
+});
+
+const DFLT = {bpm:92, glide:350, voices:4, loopOct:0, bass:true, land:1};
+
+test('share: chord text', () => {
+  assert.equal(formatChord(chord('C',0,'maj7')), 'Cmaj7');
+  assert.equal(formatChord(chord('C',0,'maj',['6','9'])), 'C(6,9)');
+  assert.equal(formatChord(chord('F♯',6,'m7',['♭5'])), 'Fsm7(b5)');
+  assert.equal(formatChord({...chord('B♭',10,'7'), oct:1, glide:200}), "Bb7'@200");
+  assert.equal(formatChord({...chord('E',4,'m'), oct:-2}), 'Em,,');
+  assert.equal(parseChord('Csus2').q, 'sus2', 'C + sus2, not C♯ + us2');
+  assert.equal(parseChord('Cssus4').root, 1);
+  assert.equal(parseChord('Cb').root, 11);
+  assert.equal(parseChord('Dmaj').q, 'maj');
+});
+
+test('share: every chord survives a round trip', () => {
+  for(const [name, root] of FIFTHS) for(const q of QORD) for(const m of [null, ...MODS]){
+    const c = clean({...chord(name, root, q, m ? [m] : []), oct: (root%7)-3, glide: root%3 ? null : root*100});
+    assert.deepEqual(parseChord(formatChord(c)), c, formatChord(c));
+  }
+});
+
+test('share: loop round trip', () => {
+  const bars = [
+    {split:false, a:chord('C',0,'maj7'), b:null},
+    {split:false, a:null, b:null},
+    {split:true, a:chord('G',7,'7sus4'), b:null},
+    {split:true, a:null, b:chord('G',7,'7',['♭9'])},
+  ];
+  const text = formatLoop(bars, DFLT, DFLT);
+  assert.equal(text, 'Cmaj7__G7sus4+_+G7(b9)~92');
+  assert.deepEqual(parseLoop(text, DFLT), {bars, settings: DFLT});
+  const set = {...DFLT, bpm:120, voices:6, loopOct:-1, bass:false, land:0, glide:80};
+  const t2 = formatLoop(bars, set, DFLT);
+  assert.equal(t2, 'Cmaj7__G7sus4+_+G7(b9)~120~g80~v6~o-1~b0~l0');
+  assert.deepEqual(parseLoop(t2, DFLT).settings, set);
+});
+
+test('share: lenient where it is safe', () => {
+  assert.equal(parseLoop('F♯m7_B♭', DFLT).bars[0].a.root, 6);
+  assert.equal(parseLoop('F#m7', DFLT).bars[0].a.root, 6);
+  assert.deepEqual(parseLoop('C', DFLT).settings, DFLT, 'missing settings come from the defaults');
+  assert.equal(parseLoop('C~100~z5~v5', DFLT).settings.voices, 5, 'unknown keys are skipped');
+});
+
+test('share: rejects bad links', () => {
+  for(const s of ['', '~92', '___', 'H7', 'Cm7(add9)', 'C(9', 'C+D+E', 'c', 'C@x', "C',", Array(9).fill('C').join('_'), 'C'.repeat(2001), null])
+    assert.equal(parseLoop(s, DFLT), null, String(s).slice(0, 30));
 });

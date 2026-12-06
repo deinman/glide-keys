@@ -138,3 +138,74 @@ export function clean(c){
     glide: c.glide==null ? null : clampInt(c.glide, 0, 2000, null),
   });
 }
+
+/* ---- share links ----
+ * A loop as chord-symbol text for the URL hash, e.g. "Cmaj7_Am7_Dm7(9)_G7sus4+G7(b9)~92".
+ * Bars are joined by _, the two halves of a split bar by +, and an empty slot is empty text.
+ * ASCII and URL-safe: s is sharp and b is flat (♯, ♭ and # are accepted too). After a chord,
+ * each ' or , moves it an octave up or down and @ms sets its own glide. A major chord has no quality text.
+ * Settings come after ~: the tempo first, then letter-keyed values, written only when they differ from the defaults.
+ */
+const ASCII = s => s.replace(/♯/g,'s').replace(/♭/g,'b');
+const QTEXT = {maj:'', m:'m', '7':'7', maj7:'maj7', m7:'m7', dim:'dim', sus2:'sus2', sus4:'sus4', '7sus4':'7sus4'};
+const LETTER_PC = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+const CHORD_RE = /^([A-G])([sb]?)(maj7|maj|m7|m|7sus4|7|dim|sus2|sus4|)(?:\(([^()]*)\))?('*|,*)(?:@(\d{1,4}))?$/;
+/** Settings a link carries, with their letters. Sound (filter, release, volume, wave, reverb) stays with the listener. */
+const SHARED = [['glide','g'],['voices','v'],['loopOct','o'],['bass','b'],['land','l']];
+const MAX_BARS = 8;
+
+/** Chord c as link text, e.g. Dm7(9), Fsm7(b5)', Bb7@200. */
+export function formatChord(c){
+  return ASCII(c.rootName) + QTEXT[c.q]
+    + (c.mods.length ? '(' + c.mods.map(ASCII).join(',') + ')' : '')
+    + (c.oct>0 ? "'".repeat(c.oct) : ','.repeat(-c.oct))
+    + (c.glide!=null ? '@' + c.glide : '');
+}
+
+/** Link text as a cleaned chord, or null if it is not a chord. Expects ♯/♭/# already turned into s/b. */
+export function parseChord(s){
+  const m = CHORD_RE.exec(s);
+  if(!m) return null;
+  const mods = m[4] ? m[4].split(',').map(x => x.replace(/^s/,'♯').replace(/^b/,'♭')) : [];
+  if(mods.some(x => !MODS.includes(x))) return null;
+  const oct = m[5][0]==="'" ? m[5].length : m[5] ? -m[5].length : 0;
+  return clean({root: (LETTER_PC[m[1]] + (m[2]==='s') - (m[2]==='b') + 12) % 12,
+    q: m[3]==='' ? 'maj' : m[3], mods, oct, glide: m[6]==null ? null : +m[6]});
+}
+
+/** Bars plus settings (only the SHARED ones that differ from dflt) as link text. */
+export function formatLoop(bars, set, dflt){
+  const f = c => c ? formatChord(c) : '';
+  let s = bars.map(b => b.split ? f(b.a) + '+' + f(b.b) : f(b.a)).join('_') + '~' + set.bpm;
+  for(const [k, letter] of SHARED) if(set[k]!==dflt[k]) s += '~' + letter + (+set[k]);
+  return s;
+}
+
+/**
+ * Link text as {bars, settings}, or null if any part of it can't be read or it has no chords.
+ * Settings missing from the link come from dflt. Values are not range-checked here; the caller clamps them.
+ * Unknown setting letters are skipped, so links from a newer version still load.
+ */
+export function parseLoop(text, dflt){
+  if(typeof text!=='string' || text.length>2000) return null;
+  const [loop, ...rest] = text.replace(/[♯#]/g,'s').replace(/♭/g,'b').split('~');
+  const parts = loop.split('_');
+  if(parts.length>MAX_BARS) return null;
+  const bars = [];
+  for(const p of parts){
+    const halves = p.split('+');
+    if(halves.length>2) return null;
+    const cs = halves.map(h => h==='' ? null : parseChord(h));
+    if(cs.some((c, i) => c===null && halves[i]!=='')) return null;
+    bars.push({split: halves.length===2, a: cs[0], b: halves.length===2 ? cs[1] : null});
+  }
+  if(!bars.some(b => b.a || b.b)) return null;
+  const settings = {bpm: dflt.bpm};
+  for(const [k] of SHARED) settings[k] = dflt[k];
+  rest.forEach((r, i) => {
+    if(i===0 && /^\d{1,3}$/.test(r)){ settings.bpm = +r; return; }
+    const m = /^([a-z])(-?\d{1,4})$/.exec(r), e = m && SHARED.find(([, letter]) => letter===m[1]);
+    if(e) settings[e[0]] = typeof dflt[e[0]]==='boolean' ? m[2]!=='0' : +m[2];
+  });
+  return {bars, settings};
+}
