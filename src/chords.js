@@ -118,3 +118,23 @@ export function migrate(c){
   const o = OLD[c.type] || ['maj'];
   return prune({root:c.root, rootName:c.rootName, q:o[0], mods:o.slice(1), oct:c.oct||0, glide:c.glide??null});
 }
+
+const clampInt = (v, lo, hi, dflt) => typeof v==='number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : dflt;
+const ROOT_NAME = Object.fromEntries(FIFTHS.map(([name, pc]) => [pc, name]));
+
+/**
+ * A saved chord (any format, possibly corrupt) as a well-formed chord, or null.
+ * Every field is rebuilt from known values, so nothing from storage reaches the page or the voicing code unchecked.
+ */
+export function clean(c){
+  if(!c || typeof c!=='object' || Array.isArray(c)) return null;
+  c = migrate(c);
+  const root = clampInt(c.root, 0, 11, 0);
+  return prune({
+    root, rootName: ROOT_NAME[root],
+    q: Object.hasOwn(QUAL, c.q) ? c.q : 'maj',
+    mods: Array.isArray(c.mods) ? c.mods.filter(m => MODS.includes(m)) : [],
+    oct: clampInt(c.oct, -3, 3, 0),
+    glide: c.glide==null ? null : clampInt(c.glide, 0, 2000, null),
+  });
+}

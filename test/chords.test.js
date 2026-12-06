@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chord, chordName, toggleMod, disabled, targetPCs, lead, bassFor, nearest, migrate} from '../src/chords.js';
+import {chord, chordName, toggleMod, disabled, targetPCs, lead, bassFor, nearest, migrate, clean} from '../src/chords.js';
 
 const named = (r, q, mods) => chordName(chord(r[0], r[1], q, mods));
 
@@ -44,6 +44,17 @@ test('nearest and bass range', () => {
   assert.equal(nearest(0, 62, 50, 80), 60);
   const bn = bassFor(chord('G',7,'7'), null);
   assert.equal(bn % 12, 7);
+});
+
+test('corrupt saved chords are cleaned', () => {
+  for(const bad of [null, 42, 'x', []]) assert.equal(clean(bad), null);
+  assert.equal(clean({}).q, 'maj');
+  const c = clean({root:99, rootName:'<img src=x onerror=alert(1)>', q:'bogus', mods:'9', oct:'<b>', glide:'<script>'});
+  assert.deepEqual(c, {root:11, rootName:'B', q:'maj', mods:[], oct:0, glide:null});
+  assert.deepEqual(clean({root:7, rootName:'G', q:'7', mods:['6','♭9','nope','♭9'], oct:9, glide:3000}),
+    {root:7, rootName:'G', q:'7', mods:['♭9'], oct:3, glide:2000});
+  // a cleaned chord never crashes the voicing code
+  assert.equal(lead(clean({q:'bogus'}), null, {voices:4}).length, 4);
 });
 
 test('old saved chords migrate', () => {
