@@ -1,17 +1,38 @@
 // Glide Keys: app wiring: audio engine, loop scheduler, chord wheel, screen and controls.
 // Harmony lives in chords.js; this file has all the DOM and Web Audio code.
-import {FIFTHS,QORD,MODS,MAXV,disabled,prune,toggleMod as toggle,chord,chordName,lead,bassFor,noteName,migrate} from './chords.js';
+import {FIFTHS,QORD,MODS,MAXV,disabled,prune,toggleMod as toggle,chord,chordName,lead,bassFor,noteName,clean} from './chords.js';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const DEF={glide:350,voices:4,cut:2600,rel:600,vol:70,wave:'sawtooth',bass:true,rev:true,bpm:92,land:1,loopOct:0,metro:false,mode:'loop'};
 const ch=chord;
 const STARTER=[{split:false,a:ch('C',0,'maj7'),b:null},{split:false,a:ch('A',9,'m7'),b:null},{split:false,a:ch('D',2,'m7',['9']),b:null},{split:true,a:ch('G',7,'7sus4'),b:ch('G',7,'7',['♭9'])}];
+/* Saved data is checked field by field: a bad value falls back to its default instead of breaking the app. */
+const RANGE={glide:[0,2000],voices:[3,MAXV],cut:[300,8000],rel:[50,3000],vol:[0,100],bpm:[40,220],loopOct:[-2,2]};
+const ENUM={wave:['sawtooth','square','triangle','sine'],mode:['loop','live'],land:[0,1]};
+function loadSettings(raw){
+  const out={...DEF};
+  if(!raw||typeof raw!=='object')return out;
+  for(const [k,[lo,hi]] of Object.entries(RANGE)){const v=raw[k];if(typeof v==='number'&&Number.isFinite(v))out[k]=Math.max(lo,Math.min(hi,Math.round(v)))}
+  for(const [k,vals] of Object.entries(ENUM))if(vals.includes(raw[k]))out[k]=raw[k];
+  for(const k of ['bass','rev','metro'])if(typeof raw[k]==='boolean')out[k]=raw[k];
+  if(raw.landV2===true)out.landV2=true;
+  return out;
+}
+const BAR_COUNTS=[1,2,4,8];
+function loadBars(raw){
+  if(!Array.isArray(raw)||!raw.length)return null;
+  const n=BAR_COUNTS.find(k=>k>=raw.length)??8;
+  return Array.from({length:n},(_,i)=>{
+    const x=raw[i],ok=x&&typeof x==='object',split=ok&&x.split===true;
+    return {split,a:ok?clean(x.a):null,b:ok&&split?clean(x.b):null};
+  });
+}
 let S={...DEF},bars=STARTER;
-try{Object.assign(S,JSON.parse(localStorage.getItem('glidekeys')||'{}'))}catch(e){}
+try{S=loadSettings(JSON.parse(localStorage.getItem('glidekeys')||'{}'))}catch(e){}
 /* Earlier versions saved 'starts on the chord' as the default; switch saved settings over once. */
 if(!S.landV2){S.land=1;S.landV2=true}
-try{const b=JSON.parse(localStorage.getItem('glidekeys-bars')||'null');if(Array.isArray(b)&&b.length)bars=b.map(x=>({split:!!x.split,a:migrate(x.a),b:migrate(x.b)}))}catch(e){}
+try{bars=loadBars(JSON.parse(localStorage.getItem('glidekeys-bars')||'null'))||STARTER}catch(e){}
 const save=()=>{try{localStorage.setItem('glidekeys',JSON.stringify(S));localStorage.setItem('glidekeys-bars',JSON.stringify(bars))}catch(e){}};
 
 /* ---- audio ---- */
