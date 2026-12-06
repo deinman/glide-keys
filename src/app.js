@@ -182,7 +182,7 @@ function edit(fn,advance){
   }
   snap();
   const old=getSel(),prev=old||before(selIdx());
-  const c=old?{...old,mods:[...old.mods]}:prev?{...prev,mods:[],glide:null}:ch('C',0,'maj');
+  const c=old?{...old,mods:[...old.mods]}:prev?{...prev,mods:[],over:null,glide:null}:ch('C',0,'maj');
   fn(c);prune(c);setSel(c);changed();
   if(!loopOn)audition(c);
   if(advance)move(1);
@@ -191,7 +191,11 @@ const setRoot=i=>edit(c=>{c.root=FIFTHS[i][1];c.rootName=FIFTHS[i][0]});
 const setQual=(q,advance)=>edit(c=>{c.q=q},advance);
 function toggleMod(m){edit(c=>toggle(c,m))}
 /* Drag from a root onto a quality: a whole new chord in one gesture. */
-const dragChord=(i,q)=>edit(c=>{c.root=FIFTHS[i][1];c.rootName=FIFTHS[i][0];c.q=q;c.mods=[]},S.mode==='loop');
+const dragChord=(i,q)=>edit(c=>{c.root=FIFTHS[i][1];c.rootName=FIFTHS[i][0];c.q=q;c.mods=[];c.over=null},S.mode==='loop');
+/* Slash bass: drag from the "/" wedge onto a root, or tap "/" then a root. "/" on a slash chord clears the bass. */
+let slashArm=false;
+const setOver=i=>edit(c=>{c.over=FIFTHS[i][1]});
+const clearOver=()=>edit(c=>{c.over=null});
 
 /* ---- the wheel ---- */
 const R={root:[150,200],q:[100,147],m:[54,97]};
@@ -208,13 +212,21 @@ function ring(kind,items,label){
     return `<g class="w ${kind}" data-k="${kind}" data-v="${i}" role="button" aria-label="${esc(label(it))}"><path d="${wedge(r0,r1,a0,a1)}"/><text x="${tx}" y="${ty}">${esc(label(it))}</text>${extra}</g>`;
   }).join('');
 }
-$('wheel').innerHTML=ring('root',FIFTHS,f=>f[0])+ring('q',QORD,q=>q)+ring('m',MODS,m=>m)+
+/* The inner ring is the modifiers plus "/" (slash bass) as its last wedge. */
+const MRING=[...MODS,'/'],SLASH=MODS.length;
+$('wheel').innerHTML=ring('root',FIFTHS,f=>f[0])+ring('q',QORD,q=>q)+ring('m',MRING,m=>m)+
   `<g class="ctr" id="ctr" role="button" aria-label="Next slot"><circle r="48"/><text class="nmT" id="ctrName" y="-7"></text><text class="nx" id="ctrNext" y="15">next ›</text></g>`;
 function updateWheel(){
   const c=current(),loop=S.mode==='loop';
-  document.querySelectorAll('.w.root').forEach(g=>{const f=FIFTHS[+g.dataset.v];g.classList.toggle('on',!!c&&c.root===f[1])});
+  document.querySelectorAll('.w.root').forEach(g=>{const f=FIFTHS[+g.dataset.v];g.classList.toggle('on',!!c&&c.root===f[1]);g.classList.toggle('ov',!!c&&c.over===f[1])});
   document.querySelectorAll('.w.q').forEach(g=>g.classList.toggle('on',!!c&&c.q===QORD[+g.dataset.v]));
-  document.querySelectorAll('.w.m').forEach(g=>{const m=MODS[+g.dataset.v];g.classList.toggle('on',!!c&&c.mods.includes(m));g.classList.toggle('dis',!c||disabled(c.q,m))});
+  if(!c)slashArm=false;
+  document.querySelectorAll('.w.m').forEach(g=>{
+    const v=+g.dataset.v;
+    if(v===SLASH){g.classList.toggle('on',slashArm||!!c&&c.over!=null);g.classList.toggle('dis',!c);return}
+    const m=MODS[v];g.classList.toggle('on',!!c&&c.mods.includes(m));g.classList.toggle('dis',!c||disabled(c.q,m));
+  });
+  W_.classList.toggle('arm',slashArm);
   /* dots: roots that commonly follow — a fourth up, a fifth up, the relative minor, the second */
   const sug=c?[5,7,9,2].map(d=>(c.root+d)%12):[];
   document.querySelectorAll('.w.root').forEach(g=>g.querySelector('.sug').classList.toggle('show',sug.includes(FIFTHS[+g.dataset.v][1])));
@@ -230,32 +242,38 @@ function updateWheel(){
     $('sGlide').value=g;$('sGlide').disabled=!c;$('sGlideV').textContent=c?(c.glide==null?g+' ms (main)':g+' ms'):'—';
     $('sMain').disabled=!c||c.glide==null;$('sClear').disabled=!c;
     $('halfBtn').textContent=bars[sel.bar].split?'Join half bars':'Split bar in half';
-    $('hint').textContent='Tap a root, then a quality, then any modifiers. Or drag from a root onto a quality to enter the chord and move on in one go. The centre moves to the next slot. An empty slot holds the chord before it. Dots mark roots that often come next.';
+    $('hint').textContent='Tap a root, then a quality, then any modifiers. Or drag from a root onto a quality to enter the chord and move on in one go. For a slash chord, drag from / onto the bass note (or tap /, then the note); / again removes it. The centre moves to the next slot. An empty slot holds the chord before it. Dots mark roots that often come next.';
   }else{
     $('pWhere').textContent='Playing live: every tap sounds the chord and holds it until the next one or Space.';
-    $('hint').textContent='Tap a root, a quality, or a modifier to change the chord. Drag from a root onto a quality for a new chord in one move.';
+    $('hint').textContent='Tap a root, a quality, or a modifier to change the chord. Drag from a root onto a quality for a new chord in one move, or from / onto a note to put it in the bass.';
   }
   const o=loop?(c?c.oct:null):liveOct;
   $('cOctV').textContent=o==null?'—':(o>0?'+':'')+o;$('cOctDn').disabled=$('cOctUp').disabled=o==null;
 }
 /* pointer handling: tap any wedge; drag root -> quality */
 let drag=null,hot=null;
+const isSlash=g=>g.dataset.k==='m'&&+g.dataset.v===SLASH;
 const wedgeAt=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest?el.closest('.w,.ctr'):null};
 const W_=$('wheel');
 W_.addEventListener('pointerdown',e=>{const g=e.target.closest('.w,.ctr');if(!g)return;e.preventDefault();drag={g,id:e.pointerId};W_.setPointerCapture(e.pointerId)});
 W_.addEventListener('pointermove',e=>{
-  if(!drag||drag.g.dataset.k!=='root')return;
-  const g=wedgeAt(e.clientX,e.clientY),q=g&&g.dataset.k==='q'?g:null;
+  if(!drag)return;
+  /* root -> quality, or "/" -> root */
+  const want=drag.g.dataset.k==='root'?'q':isSlash(drag.g)?'root':null;if(!want)return;
+  const g=wedgeAt(e.clientX,e.clientY),q=g&&g.dataset.k===want?g:null;
   if(q!==hot){hot&&hot.classList.remove('hot');hot=q;hot&&hot.classList.add('hot')}
 });
 const endDrag=e=>{
   if(!drag)return;const start=drag.g;drag=null;hot&&hot.classList.remove('hot');hot=null;
   if(e.type==='pointercancel')return;
   const end=wedgeAt(e.clientX,e.clientY);
+  const armed=slashArm;slashArm=false;
   if(start.dataset.k==='root'&&end&&end.dataset.k==='q'){dragChord(+start.dataset.v,QORD[+end.dataset.v]);return}
-  if(end!==start)return;
+  if(isSlash(start)&&end&&end.dataset.k==='root'){setOver(+end.dataset.v);return}
+  if(end!==start){slashArm=armed;return}
   const k=start.dataset.k,v=+start.dataset.v;
-  if(k==='root')setRoot(v);else if(k==='q')setQual(QORD[v]);else if(k==='m')toggleMod(MODS[v]);
+  if(isSlash(start)){const c=current();if(armed)updateWheel();else if(c&&c.over!=null)clearOver();else{slashArm=true;updateWheel()}}
+  else if(k==='root')armed?setOver(v):setRoot(v);else if(k==='q')setQual(QORD[v]);else if(k==='m')toggleMod(MODS[v]);
   else if(start.id==='ctr'&&S.mode==='loop')move(1);
 };
 W_.addEventListener('pointerup',endDrag);W_.addEventListener('pointercancel',endDrag);
@@ -305,7 +323,7 @@ addEventListener('keydown',e=>{
   if(S.mode==='loop')loopOn?stopLoop():startLoop();else{release(0);playing=false;status()}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b)b.blur()},true);
-$('bars').addEventListener('click',e=>{const s=e.target.closest('.slot');if(!s)return;sel={bar:+s.dataset.bar,half:+s.dataset.half};renderBars();updateWheel();const c=getSel();if(c&&!loopOn)audition(c)});
+$('bars').addEventListener('click',e=>{const s=e.target.closest('.slot');if(!s)return;sel={bar:+s.dataset.bar,half:+s.dataset.half};slashArm=false;renderBars();updateWheel();const c=getSel();if(c&&!loopOn)audition(c)});
 $('playBtn').addEventListener('click',()=>loopOn?stopLoop():startLoop());
 $('halfBtn').addEventListener('click',()=>{const b=bars[sel.bar];snap();b.split=!b.split;if(!b.split){b.b=null;sel.half=0}changed()});
 $('prevBtn').addEventListener('click',()=>move(-1));$('nextBtn').addEventListener('click',()=>move(1));
@@ -343,7 +361,7 @@ $('sMain').addEventListener('click',()=>{const c=getSel();if(c){snap();c.glide=n
 $('sClear').addEventListener('click',()=>{if(getSel()){snap();setSel(null);changed()}});
 function setMode(m){
   if(loopOn)stopLoop();release(0);playing=false;
-  S.mode=m;save();document.body.classList.toggle('loop',m==='loop');
+  S.mode=m;slashArm=false;save();document.body.classList.toggle('loop',m==='loop');
   $('mLoop').classList.toggle('on',m==='loop');$('mLive').classList.toggle('on',m==='live');
   plan=null;status();updateWheel();
 }

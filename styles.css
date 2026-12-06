@@ -80,6 +80,8 @@ body:not(.loop) .loopui,body:not(.loop) .loopk{display:none}
 .w.root.on path{fill:var(--acc)}.w.root.on text{fill:#fff}
 .w.m.on path{fill:var(--acc)}.w.m.on text{fill:#fff}
 .w.dis{opacity:.3;pointer-events:none}
+.w.root.ov path{stroke:var(--acc);stroke-dasharray:6 4}
+#wheel.arm .w.root path{stroke:var(--acc)}
 .sug{fill:var(--acc);opacity:0;pointer-events:none}.sug.show{opacity:.8}
 .ctr circle{fill:var(--ink);transition:transform .1s}
 .ctr text{fill:var(--bg);font-family:Sora,sans-serif;text-anchor:middle;dominant-baseline:central;pointer-events:none}
