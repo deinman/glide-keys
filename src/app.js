@@ -1,6 +1,6 @@
 // Glide Keys: app wiring: audio engine, loop scheduler, chord wheel, screen and controls.
 // Harmony lives in chords.js; this file has all the DOM and Web Audio code.
-import {FIFTHS,QORD,MODS,MAXV,disabled,prune,toggleMod as toggle,chord,chordName,lead,bassFor,noteName,clean,formatLoop,parseLoop} from './chords.js';
+import {FIFTHS,QORD,MODS,MAXV,disabled,prune,toggleMod as toggle,chord,chordName,lead,bassFor,noteName,clean,formatLoop,parseLoop,MAX_BARS} from './chords.js';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -19,11 +19,10 @@ function loadSettings(raw){
   if(raw.landV2===true)out.landV2=true;
   return out;
 }
-const BAR_COUNTS=[1,2,4,8];
+/* Any length from 1 to MAX_BARS. Older versions only allowed 1/2/4/8, so every saved loop already fits. */
 function loadBars(raw){
   if(!Array.isArray(raw)||!raw.length)return null;
-  const n=BAR_COUNTS.find(k=>k>=raw.length)??8;
-  return Array.from({length:n},(_,i)=>{
+  return Array.from({length:Math.min(raw.length,MAX_BARS)},(_,i)=>{
     const x=raw[i],ok=x&&typeof x==='object',split=ok&&x.split===true;
     return {split,a:ok?clean(x.a):null,b:ok&&split?clean(x.b):null};
   });
@@ -157,7 +156,10 @@ function glideBeats(sl,i){
   return Math.min(g,S.land?gap(idx[(pos-1+idx.length)%idx.length],i):gap(i,idx[(pos+1)%idx.length]));
 }
 function renderBars(){
-  const sl=slots(),el=$('bars');el.style.setProperty('--n',bars.length);el.classList.toggle('many',bars.length>4);
+  const sl=slots(),el=$('bars');const n=bars.length;
+  /* Even rows: the fewest rows of at most 8 (4 on narrow screens), so 12 bars is 2×6 rather than 8+4. */
+  el.style.setProperty('--n',Math.ceil(n/Math.ceil(n/8)));el.style.setProperty('--n4',Math.ceil(n/Math.ceil(n/4)));
+  el.classList.toggle('many',n>4);el.classList.toggle('lots',n>8);
   let k=0;
   el.innerHTML=bars.map((b,i)=>{
     const parts=(b.split?[0,1]:[0]).map(h=>{
@@ -166,7 +168,7 @@ function renderBars(){
     }).join('');
     return `<div class="bar"><small>Bar ${i+1}</small><div class="halves">${parts}</div></div>`;
   }).join('');
-  $('nbars').value=bars.length;$('undoBtn').disabled=!undo.length;
+  $('nbarsV').textContent=n+(n===1?' bar':' bars');$('barsDn').disabled=n<=1;$('barsUp').disabled=n>=MAX_BARS;$('undoBtn').disabled=!undo.length;
 }
 function markNow(){document.querySelectorAll('.slot').forEach((b,i)=>b.classList.toggle('now',!!uiSlot&&uiSlot.i===i))}
 function move(d){const sl=slots(),i=(selIdx()+d+sl.length)%sl.length;sel={bar:sl[i].bar,half:sl[i].half};renderBars();updateWheel()}
@@ -318,7 +320,9 @@ $('shareBtn').addEventListener('click',async()=>{
   }catch(e){if(e.name!=='AbortError')prompt('Copy this link:',url);return}
   b.textContent='Link copied';setTimeout(()=>{b.textContent='Share'},1600);
 });
-$('nbars').addEventListener('change',e=>{snap();const n=+e.target.value;bars=Array.from({length:n},(_,i)=>bars[i]||{split:false,a:null,b:null});if(sel.bar>=n)sel={bar:0,half:0};changed()});
+/* Bars added at the end start empty (they hold the chord before them); removing one drops the last bar, and Undo brings it back. */
+const setBars=n=>{n=Math.max(1,Math.min(MAX_BARS,n));if(n===bars.length)return;snap();bars=Array.from({length:n},(_,i)=>bars[i]||{split:false,a:null,b:null});if(sel.bar>=n)sel={bar:n-1,half:0};changed()};
+$('barsDn').addEventListener('click',()=>setBars(bars.length-1));$('barsUp').addEventListener('click',()=>setBars(bars.length+1));
 const setBpm=v=>{S.bpm=Math.max(40,Math.min(220,Math.round(+v)||92));$('bpm').value=S.bpm;save()};
 $('bpm').addEventListener('change',e=>setBpm(e.target.value));
 $('bpmDn').addEventListener('click',()=>setBpm(S.bpm-1));$('bpmUp').addEventListener('click',()=>setBpm(S.bpm+1));

@@ -27,7 +27,7 @@
   <div class="tr">
     <button class="lb play" id="playBtn">▶ Play loop <small>Space</small></button>
     <div class="step"><button id="bpmDn" aria-label="Slower">−</button><input type="number" id="bpm" min="40" max="220" aria-label="Tempo"><span>BPM</span><button id="bpmUp" aria-label="Faster">+</button></div>
-    <select class="sel" id="nbars" aria-label="Loop length"><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select>
+    <div class="step"><button id="barsDn" aria-label="Remove a bar">−</button><output id="nbarsV" aria-label="Loop length"></output><button id="barsUp" aria-label="Add a bar">+</button></div>
     <div class="step"><button id="octDn" aria-label="Whole loop down an octave">−</button><output id="loopOctV"></output><button id="octUp" aria-label="Whole loop up an octave">+</button></div>
     <span class="sp"></span>
     <label>Glide <select class="sel" id="land"><option value="1">lands on the chord</option><option value="0">starts on the chord</option></select></label>

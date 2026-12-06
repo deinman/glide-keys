@@ -47,8 +47,13 @@ body:not(.loop) .loopui,body:not(.loop) .loopk{display:none}
 .sp{flex:1}
 
 .bars{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:8px}
-@media (max-width:760px){.bars.many{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media (max-width:460px){.bars{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media (max-width:760px){.bars.many{grid-template-columns:repeat(var(--n4,4),minmax(0,1fr))}}
+@media (max-width:460px){
+  .bars:not(.lots){grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  /* Over 8 bars, 4 compact columns keep the wheel within reach. */
+  .bars.lots{gap:6px}.bars.lots .bar{padding:4px;border-radius:12px}
+  .bars.lots .slot{min-height:52px;font-size:13px;padding:2px}.bars.lots .slot .hold{font-size:11px;white-space:normal}
+}
 .bar{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:6px;display:grid;gap:4px}
 .bar>small{font-size:11px;color:var(--mute);padding-left:4px}
 .halves{display:flex;gap:4px}
