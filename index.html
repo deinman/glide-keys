@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glide Keys</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="wrap">
+
+<div class="top">
+  <h1>Glide Keys</h1>
+  <div class="modes" role="tablist"><button id="mLoop" role="tab">Loop</button><button id="mLive" role="tab">Play live</button></div>
+</div>
+
+<div class="screen" id="screen">
+  <canvas id="cv"></canvas>
+  <div class="chord" id="chord">—</div>
+  <div class="notes" id="notes">Pick a root on the wheel to start</div>
+  <div class="state" id="state">Stopped</div>
+</div>
+
+<div class="loopui">
+  <div class="tr">
+    <button class="lb play" id="playBtn">▶ Play loop <small>Space</small></button>
+    <div class="step"><button id="bpmDn" aria-label="Slower">−</button><input type="number" id="bpm" min="40" max="220" aria-label="Tempo"><span>BPM</span><button id="bpmUp" aria-label="Faster">+</button></div>
+    <select class="sel" id="nbars" aria-label="Loop length"><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select>
+    <div class="step"><button id="octDn" aria-label="Whole loop down an octave">−</button><output id="loopOctV"></output><button id="octUp" aria-label="Whole loop up an octave">+</button></div>
+    <span class="sp"></span>
+    <label>Glide <select class="sel" id="land"><option value="1">lands on the chord</option><option value="0">starts on the chord</option></select></label>
+    <label><input type="checkbox" id="metro"> Click</label>
+    <button class="lb" id="undoBtn">Undo</button>
+    <button class="lb" id="clrBtn">Clear</button>
+  </div>
+
+  <div class="bars" id="bars"></div>
+</div>
+
+<div class="dial">
+  <div class="wheel"><svg id="wheel" viewBox="-205 -205 410 410" role="group" aria-label="Chord wheel"></svg></div>
+
+  <div class="panel">
+    <div><div class="big" id="pName">—</div><div class="where" id="pWhere"></div></div>
+    <div class="row"><span class="lbl">Octave</span><div class="step"><button id="cOctDn" aria-label="Octave down">−</button><output id="cOctV"></output><button id="cOctUp" aria-label="Octave up">+</button></div></div>
+    <div class="row loopk"><span class="lbl">Glide in</span><input type="range" id="sGlide" min="0" max="2000" step="10" aria-label="Glide into this chord"><output class="gv" id="sGlideV"></output><button class="lb" id="sMain">Use main</button></div>
+    <div class="row loopk"><button class="lb" id="halfBtn">Split bar in half</button><button class="lb" id="sClear">Clear chord</button><button class="lb" id="prevBtn" aria-label="Previous slot">‹ Prev</button><button class="lb" id="nextBtn">Next ›</button></div>
+    <p class="hint" id="hint"></p>
+  </div>
+</div>
+
+<div class="ctl" id="ctl">
+  <label>Main glide time <b id="glideV"></b><input type="range" id="glide" min="0" max="2000" step="10"></label>
+  <label>Upper voices <b id="voicesV"></b><input type="range" id="voices" min="3" max="6" step="1"></label>
+  <label>Filter cutoff <b id="cutV"></b><input type="range" id="cut" min="300" max="8000" step="50"></label>
+  <label>Release <b id="relV"></b><input type="range" id="rel" min="50" max="3000" step="10"></label>
+  <label>Volume <b id="volV"></b><input type="range" id="vol" min="0" max="100" step="1"></label>
+  <label>Waveform<select id="wave"><option value="sawtooth">Saw</option><option value="square">Square</option><option value="triangle">Triangle</option><option value="sine">Sine</option></select></label>
+  <label class="chk"><input type="checkbox" id="bass"> Bass voice on root</label>
+  <label class="chk"><input type="checkbox" id="rev"> Reverb</label>
+</div>
+<p class="foot">Bars are 4/4. Tempo, glide, chords, voices and sound can all be changed while the loop plays; changes take effect from the next chord. Space plays and stops.</p>
+</div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
