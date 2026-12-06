@@ -92,7 +92,7 @@ test('old saved chords migrate', () => {
   assert.equal(chordName(migrate({root:2, rootName:'D', type:19, oct:0, glide:null})), 'Dm11');
 });
 
-const DFLT = {bpm:92, glide:350, voices:4, loopOct:0, bass:true, land:1};
+const DFLT = {bpm:92, glide:350, voices:4, loopOct:0, bass:true, land:1, repeat:true};
 
 test('share: chord text', () => {
   assert.equal(formatChord(chord('C',0,'maj7')), 'Cmaj7');
@@ -135,10 +135,16 @@ test('share: loop round trip', () => {
   const text = formatLoop(bars, DFLT, DFLT);
   assert.equal(text, 'Cmaj7__G7sus4+_+G7(b9)~92');
   assert.deepEqual(parseLoop(text, DFLT), {bars, settings: DFLT});
-  const set = {...DFLT, bpm:120, voices:6, loopOct:-1, bass:false, land:0, glide:80};
+  const set = {...DFLT, bpm:120, voices:6, loopOct:-1, bass:false, land:0, glide:80, repeat:false};
   const t2 = formatLoop(bars, set, DFLT);
-  assert.equal(t2, 'Cmaj7__G7sus4+_+G7(b9)~120~g80~v6~o-1~b0~l0');
+  assert.equal(t2, 'Cmaj7__G7sus4+_+G7(b9)~120~g80~v6~o-1~b0~l0~r0');
   assert.deepEqual(parseLoop(t2, DFLT).settings, set);
+});
+
+test('share: repeat', () => {
+  assert.equal(parseLoop('C~92~r0', DFLT).settings.repeat, false, 'once through');
+  assert.equal(parseLoop('C~92~r1', DFLT).settings.repeat, true);
+  assert.equal(parseLoop('C~92~b0', DFLT).settings.repeat, true, 'links from before repeat existed still loop');
 });
 
 test('share: lenient where it is safe', () => {

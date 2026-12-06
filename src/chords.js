@@ -170,7 +170,7 @@ const QTEXT = {maj:'', m:'m', '7':'7', maj7:'maj7', m7:'m7', dim:'dim', sus2:'su
 const LETTER_PC = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
 const CHORD_RE = /^([A-G])([sb]?)(maj7|maj|m7|m|7sus4|7|dim|sus2|sus4|)(?:\(([^()]*)\))?(?:\/([A-G])([sb]?))?('*|,*)(?:@(\d{1,4}))?$/;
 /** Settings a link carries, with their letters. Sound (filter, release, volume, wave, reverb) stays with the listener. */
-const SHARED = [['glide','g'],['voices','v'],['loopOct','o'],['bass','b'],['land','l']];
+const SHARED = [['glide','g'],['voices','v'],['loopOct','o'],['bass','b'],['land','l'],['repeat','r']];
 /** Longest loop, in bars. */
 export const MAX_BARS = 16;
 
