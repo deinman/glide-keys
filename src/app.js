@@ -431,14 +431,15 @@ function drawLoop(now){
   const ev=[];
   for(const c of [-1,0,1])idxs.forEach(i=>{const s=sl[i],g=glideBeats(sl,i),a=s.start+c*T;ev.push({s:S.land?a-g:a,e:S.land?a:a+g,i})});
   ev.sort((p,q)=>p.s-q.s);
+  /* Pitch of one voice at beat b: [where the line is, the note it is on or gliding to]. */
+  const at=(get,b)=>{
+    let k=-1;for(let j=0;j<ev.length;j++){if(ev[j].s<=b)k=j;else break}
+    const e=ev[Math.max(0,k)],from=get(P[ev[Math.max(0,k-1)].i]),to=get(P[e.i]);
+    return [k<0?from:b>=e.e||e.e<=e.s?to:from+(to-from)*(b-e.s)/(e.e-e.s),k<0?from:to];
+  };
   const path=(get,col,w)=>{
     g2.strokeStyle=col;g2.lineWidth=w;g2.lineJoin='round';g2.beginPath();
-    for(let px=gx;px<=W;px+=2){
-      const b=(px-gx+sx)/pw*T;let k=-1;for(let j=0;j<ev.length;j++){if(ev[j].s<=b)k=j;else break}
-      const e=ev[Math.max(0,k)],from=get(P[ev[Math.max(0,k-1)].i]),to=get(P[e.i]);
-      const v=k<0?from:b>=e.e||e.e<=e.s?to:from+(to-from)*(b-e.s)/(e.e-e.s);
-      px>gx?g2.lineTo(px,y(v)):g2.moveTo(px,y(v));
-    }
+    for(let px=gx;px<=W;px+=2){const v=at(get,(px-gx+sx)/pw*T)[0];px>gx?g2.lineTo(px,y(v)):g2.moveTo(px,y(v))}
     g2.stroke();
   };
   for(let v=0;v<S.voices;v++)path(p=>p.notes[v],'#bfe9ee',2.5);
@@ -446,6 +447,7 @@ function drawLoop(now){
   if(uiSlot&&loopOn){
     const b=uiSlot.start+Math.min(1,Math.max(0,(now-uiSlot.t0)/(uiSlot.t1-uiSlot.t0)))*uiSlot.len,x=xb(b);
     g2.fillStyle='#ffffff';g2.fillRect(x-1,top0,2,H-top0);
+    noteTags(x,top0,[...Array.from({length:S.voices},(_,v)=>[...at(p=>p.notes[v],b),'#bfe9ee']),...(S.bass?[[...at(p=>p.bn,b),'#ff5a3c']]:[])].map(([v,n,col])=>({y:y(v),name:noteName(n),col})));
     /* Page along: once the playhead nears the right edge (or wraps off the left), put it back near the left. */
     if(pw>view&&pnow>userUntil&&pnow>followUntil&&(x<gx||x>gx+view*0.85)){scrollTo(b);followUntil=pnow+800}
   }
@@ -454,6 +456,22 @@ function drawLoop(now){
   if(sx>1)fade(gx,gx+28);
   if(sx<pw-view-1)fade(W,W-28);
   g2.restore();
+}
+/* Note names beside the playhead, one per voice at its line's height, nudged apart so they never overlap. */
+function noteTags(x,top0,tags){
+  const h=15,gap=1,seen=new Set();
+  /* Doubled notes share one tag; otherwise the nudge would push the copy onto a neighbouring line. */
+  tags=tags.filter(t=>{const k=t.name+t.col;return !seen.has(k)&&seen.add(k)});
+  g2.font='600 11px Sora,sans-serif';g2.textBaseline='middle';g2.textAlign='left';
+  tags.sort((a,b)=>b.y-a.y);
+  tags.forEach((t,i)=>{t.ty=Math.min(t.y,H-h/2-2,i?tags[i-1].ty-h-gap:Infinity)});
+  for(let i=tags.length-1;i>=0;i--)tags[i].ty=Math.max(tags[i].ty,top0+h/2+2,i<tags.length-1?tags[i+1].ty+h+gap:-Infinity);
+  const w=Math.max(...tags.map(t=>g2.measureText(t.name).width))+10,left=x+6+w>W-2;
+  for(const t of tags){
+    const tx=left?x-6-w:x+6;
+    g2.fillStyle=SCR_BG+'e6';if(g2.roundRect){g2.beginPath();g2.roundRect(tx,t.ty-h/2,w,h,4);g2.fill()}else g2.fillRect(tx,t.ty-h/2,w,h);
+    g2.fillStyle=t.col;g2.fillText(t.name,tx+5,t.ty+0.5);
+  }
 }
 function drawLive(now){
   const on=playing||gate.gain.value>0.01;
