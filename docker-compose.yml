@@ -1,0 +1,34 @@
+# Local:  docker compose up --build        -> http://localhost:8000
+# Pi:     npm run deploy (ships the image; uses --no-build there)
+# Per-host settings go in .env next to this file (never deployed):
+#   GLIDEKEYS_BIND=127.0.0.1   address to publish on (a Tailscale/LAN IP to expose it)
+#   GLIDEKEYS_PORT=8000
+#   COMPOSE_PROFILES=tunnel    plus TUNNEL_TOKEN=... for a public hostname
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  app:
+    <<: *hardening
+    build: .
+    image: glide-keys
+    mem_limit: 64m
+    tmpfs: [/tmp]
+    ports:
+      - "${GLIDEKEYS_BIND:-127.0.0.1}:${GLIDEKEYS_PORT:-8000}:8080"
+
+  cloudflared:
+    <<: *hardening
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [tunnel]
+    mem_limit: 128m
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy

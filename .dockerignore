@@ -1,0 +1,6 @@
+# Allow-list: only what the image serves.
+*
+!index.html
+!styles.css
+!src/
+!deploy/nginx.conf
