@@ -1,6 +1,6 @@
 // Glide Keys: app wiring: audio engine, loop scheduler, chord wheel, screen and controls.
 // Harmony lives in chords.js; this file has all the DOM and Web Audio code.
-import {FIFTHS,QORD,MODS,MAXV,disabled,prune,toggleMod as toggle,chord,chordName,lead,bassFor,noteName,clean} from './chords.js';
+import {FIFTHS,QORD,MODS,MAXV,disabled,prune,toggleMod as toggle,chord,chordName,lead,bassFor,noteName,clean,formatLoop,parseLoop} from './chords.js';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -33,6 +33,14 @@ try{S=loadSettings(JSON.parse(localStorage.getItem('glidekeys')||'{}'))}catch(e)
 /* Earlier versions saved 'starts on the chord' as the default; switch saved settings over once. */
 if(!S.landV2){S.land=1;S.landV2=true}
 try{bars=loadBars(JSON.parse(localStorage.getItem('glidekeys-bars')||'null'))||STARTER}catch(e){}
+/* A share link (#Cmaj7_Am7~92) replaces the loop and the settings it carries. The loop it replaced goes on the
+   undo stack once that exists, and the hash is cleared so a reload doesn't load the link again over later edits. */
+let sharedFrom=null,shareMsg='';
+{const t=location.hash.slice(1);if(t){let s=null;try{s=parseLoop(decodeURIComponent(t),DEF)}catch(e){}
+  if(s){sharedFrom=JSON.stringify(bars);bars=loadBars(s.bars);S=loadSettings({...S,...s.settings});shareMsg='Loaded shared loop · Undo for yours'}
+  else shareMsg="Couldn't read that loop link";
+  history.replaceState(null,'',location.pathname+location.search)}}
+addEventListener('hashchange',()=>{if(location.hash.length>1)location.reload()});
 const save=()=>{try{localStorage.setItem('glidekeys',JSON.stringify(S));localStorage.setItem('glidekeys-bars',JSON.stringify(bars))}catch(e){}};
 
 /* ---- audio ---- */
@@ -116,6 +124,7 @@ function audition(c){
 /* ---- loop model ---- */
 let live=null,liveOct=0;
 let sel={bar:0,half:0},loopOn=false,undo=[],plan=null;
+if(sharedFrom)undo.push(sharedFrom);
 const beatSec=()=>60/S.bpm;
 function slots(){
   const out=[];
@@ -278,9 +287,11 @@ function tick(){
   else nextClick=Math.max(nextClick,now);
 }
 setInterval(tick,8);
+let flashTimer=0;
+function flash(msg){$('state').textContent=msg;clearTimeout(flashTimer);flashTimer=setTimeout(()=>{flashTimer=0;status()},4000)}
 function status(){
   const p=$('state');p.classList.toggle('on',playing);
-  p.textContent=loopOn?'Looping':playing?'Sounding':'Stopped';
+  if(!flashTimer||loopOn||playing)p.textContent=loopOn?'Looping':playing?'Sounding':'Stopped';
   $('playBtn').firstChild.textContent=loopOn?'■ Stop loop ':'▶ Play loop ';
 }
 
@@ -298,6 +309,15 @@ $('halfBtn').addEventListener('click',()=>{const b=bars[sel.bar];snap();b.split=
 $('prevBtn').addEventListener('click',()=>move(-1));$('nextBtn').addEventListener('click',()=>move(1));
 $('undoBtn').addEventListener('click',()=>{if(!undo.length)return;bars=JSON.parse(undo.pop());if(sel.bar>=bars.length)sel={bar:0,half:0};if(!bars[sel.bar].split)sel.half=0;changed()});
 $('clrBtn').addEventListener('click',()=>{snap();bars=bars.map(()=>({split:false,a:null,b:null}));sel={bar:0,half:0};if(loopOn)stopLoop();changed()});
+$('shareBtn').addEventListener('click',async()=>{
+  const url=location.origin+location.pathname+'#'+formatLoop(bars,S,DEF),b=$('shareBtn');
+  /* Share sheet on phones; clipboard on desktop. Both need HTTPS, so plain-HTTP hosts (the Pi on a LAN) get a prompt to copy from. */
+  try{
+    if(navigator.share&&matchMedia('(pointer:coarse)').matches){await navigator.share({title:'Glide Keys loop',url});return}
+    await navigator.clipboard.writeText(url);
+  }catch(e){if(e.name!=='AbortError')prompt('Copy this link:',url);return}
+  b.textContent='Link copied';setTimeout(()=>{b.textContent='Share'},1600);
+});
 $('nbars').addEventListener('change',e=>{snap();const n=+e.target.value;bars=Array.from({length:n},(_,i)=>bars[i]||{split:false,a:null,b:null});if(sel.bar>=n)sel={bar:0,half:0};changed()});
 const setBpm=v=>{S.bpm=Math.max(40,Math.min(220,Math.round(+v)||92));$('bpm').value=S.bpm;save()};
 $('bpm').addEventListener('change',e=>setBpm(e.target.value));
@@ -331,6 +351,7 @@ $('wave').value=S.wave;$('wave').addEventListener('change',e=>{S.wave=e.target.v
 for(const k of ['bass','rev']){$(k).checked=S[k];$(k).addEventListener('change',e=>{S[k]=e.target.checked;save();applyParams();plan=null})}
 $('bpm').value=S.bpm;$('land').value=S.land;$('metro').checked=S.metro;setLoopOct(S.loopOct);
 renderBars();setMode(S.mode);
+if(shareMsg)flash(shareMsg);
 
 /* ---- screen ---- */
 const cv=$('cv'),g2=cv.getContext('2d'),hist=[],SPAN=6;

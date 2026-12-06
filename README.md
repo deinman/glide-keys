@@ -51,6 +51,8 @@ test/             node:test tests for chords.js
 
 **Storage.** Settings and the loop are saved in `localStorage` (`glidekeys`, `glidekeys-bars`).
 
+**Sharing.** Share puts the loop in the URL hash as chord symbols, e.g. `#Cmaj7_Am7_Dm7(9)_G7sus4+G7(b9)~92`: bars joined by `_`, split-bar halves by `+`, `s`/`b` for sharp/flat, `'`/`,` for a chord's octave, `@ms` for its glide. After `~` come the tempo and any non-default `g` (glide), `v` (voices), `o` (loop octave), `b` (bass), `l` (glide lands on the chord). Sound settings aren't shared. Opening a link replaces the loop (Undo brings yours back) and clears the hash. The format is `formatLoop`/`parseLoop` in `src/chords.js`.
+
 ## Deploy to the Pi
 
 The site runs in Docker as one small nginx container (static files only, no data volume). `npm run deploy` builds an arm64 image on the Mac, sends it to the Pi over SSH (`docker save | docker load`, no registry), copies `docker-compose.yml` to `~/docker/glide-keys`, and restarts with `docker compose up -d --wait`.
